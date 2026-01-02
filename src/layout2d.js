@@ -1,4 +1,4 @@
-        // ========== 2D 뷰 ==========
+// ========== 2D 뷰 ==========
         let svg2d, transform2d = { x: 150, y: 80, scale: 0.75 };
         let isDragging2d = false, dragStart2d = { x: 0, y: 0 };
 
@@ -84,6 +84,7 @@
                 isDragging2d = false;
             }, { passive: true });
             
+            initMinimap();
             render2D();
         }
 
@@ -128,6 +129,7 @@
         function updateTransform2D() {
             const g = svg2d.querySelector('#tree-group');
             if (g) g.setAttribute('transform', `translate(${transform2d.x},${transform2d.y}) scale(${transform2d.scale})`);
+            updateMinimap();
         }
 
         function calculate2DLayout() {
@@ -547,6 +549,7 @@
             
             html += '</g>';
             svg2d.innerHTML = html;
+            renderMinimap();
         }
 
         function getHighlightedSRDIds() {
@@ -579,3 +582,136 @@
             return set;
         }
 
+        // ========== Minimap ==========
+        let minimapBounds = { minX: 0, minY: 0, maxX: 1000, maxY: 800 };
+        let minimapScale = 1;
+        let isMinimapDragging = false;
+
+        function initMinimap() {
+            const minimap = document.getElementById('minimap');
+            const minimapSvg = document.getElementById('minimap-svg');
+            if (!minimap || !minimapSvg) return;
+
+            minimapSvg.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                const rect = minimapSvg.getBoundingClientRect();
+                navigateFromMinimap(e.clientX - rect.left, e.clientY - rect.top);
+                isMinimapDragging = true;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isMinimapDragging) return;
+                const rect = minimapSvg.getBoundingClientRect();
+                navigateFromMinimap(e.clientX - rect.left, e.clientY - rect.top);
+            });
+
+            window.addEventListener('mouseup', () => { isMinimapDragging = false; });
+
+            // 터치 지원
+            minimapSvg.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                const rect = minimapSvg.getBoundingClientRect();
+                const touch = e.touches[0];
+                navigateFromMinimap(touch.clientX - rect.left, touch.clientY - rect.top);
+                isMinimapDragging = true;
+            }, { passive: false });
+
+            minimapSvg.addEventListener('touchmove', (e) => {
+                if (!isMinimapDragging) return;
+                e.preventDefault();
+                const rect = minimapSvg.getBoundingClientRect();
+                const touch = e.touches[0];
+                navigateFromMinimap(touch.clientX - rect.left, touch.clientY - rect.top);
+            }, { passive: false });
+
+            minimapSvg.addEventListener('touchend', () => { isMinimapDragging = false; });
+        }
+
+        function navigateFromMinimap(clickX, clickY) {
+            const minimapSvg = document.getElementById('minimap-svg');
+            if (!minimapSvg) return;
+            
+            const rect = minimapSvg.getBoundingClientRect();
+            const viewW = svg2d.clientWidth;
+            const viewH = svg2d.clientHeight;
+
+            const treeX = minimapBounds.minX + (clickX / rect.width) * (minimapBounds.maxX - minimapBounds.minX);
+            const treeY = minimapBounds.minY + (clickY / rect.height) * (minimapBounds.maxY - minimapBounds.minY);
+
+            transform2d.x = viewW / 2 - treeX * transform2d.scale;
+            transform2d.y = viewH / 2 - treeY * transform2d.scale;
+            
+            updateTransform2D();
+        }
+
+        function renderMinimap() {
+            const minimapSvg = document.getElementById('minimap-svg');
+            if (!minimapSvg) return;
+
+            const { positions, isMainNode } = calculate2DLayout();
+            const mainNodes = srdNodes.filter(n => isMainNode(n));
+
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            mainNodes.forEach(node => {
+                const pos = positions[node.id];
+                if (!pos) return;
+                minX = Math.min(minX, pos.x);
+                minY = Math.min(minY, pos.y);
+                maxX = Math.max(maxX, pos.x + 380);
+                maxY = Math.max(maxY, pos.y + 100);
+            });
+
+            const pad = 50;
+            minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+            minimapBounds = { minX, minY, maxX, maxY };
+
+            const treeW = maxX - minX;
+            const treeH = maxY - minY;
+            const rect = minimapSvg.getBoundingClientRect();
+            minimapScale = Math.min(rect.width / treeW, rect.height / treeH);
+
+            let html = '';
+            mainNodes.forEach(node => {
+                const pos = positions[node.id];
+                if (!pos) return;
+                const x = (pos.x - minX) * minimapScale;
+                const y = (pos.y - minY) * minimapScale;
+                const w = 380 * minimapScale;
+                const h = 30 * minimapScale;
+                const cls = node.type === 'hardware' ? 'hardware' : 
+                           (node.type === 'software' ? 'software' : 'main');
+                html += `<rect class="minimap-node ${cls}" x="${x}" y="${y}" width="${w}" height="${h}" rx="2"/>`;
+            });
+
+            html += '<rect class="minimap-viewport" id="minimap-viewport"/>';
+            minimapSvg.innerHTML = html;
+            updateMinimap();
+        }
+
+        function updateMinimap() {
+            const viewport = document.getElementById('minimap-viewport');
+            const minimapSvg = document.getElementById('minimap-svg');
+            if (!viewport || !minimapSvg) return;
+
+            const rect = minimapSvg.getBoundingClientRect();
+            const viewW = svg2d.clientWidth;
+            const viewH = svg2d.clientHeight;
+
+            const viewMinX = -transform2d.x / transform2d.scale;
+            const viewMinY = -transform2d.y / transform2d.scale;
+            const viewMaxX = viewMinX + viewW / transform2d.scale;
+            const viewMaxY = viewMinY + viewH / transform2d.scale;
+
+            const treeW = minimapBounds.maxX - minimapBounds.minX;
+            const treeH = minimapBounds.maxY - minimapBounds.minY;
+            
+            const x = ((viewMinX - minimapBounds.minX) / treeW) * rect.width;
+            const y = ((viewMinY - minimapBounds.minY) / treeH) * rect.height;
+            const w = ((viewMaxX - viewMinX) / treeW) * rect.width;
+            const h = ((viewMaxY - viewMinY) / treeH) * rect.height;
+
+            viewport.setAttribute('x', Math.max(0, x));
+            viewport.setAttribute('y', Math.max(0, y));
+            viewport.setAttribute('width', Math.min(rect.width - Math.max(0, x), w));
+            viewport.setAttribute('height', Math.min(rect.height - Math.max(0, y), h));
+        }
