@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GAIMSat-1 Systems Architecture - Unified SRD & Trade-Off</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Pretendard:wght@300;400;600;800&display=swap');
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Pretendard', sans-serif;
+            background: #0f172a; 
+            color: #e2e8f0; 
+            overflow: hidden;
+        }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        .no-select { user-select: none !important; -webkit-user-select: none !important; -moz-user-select: none !important; }
+        
+        body.dragging-3d,
+        body.dragging-3d * { 
+            cursor: grabbing !important; 
+            user-select: none !important;
+            -webkit-user-select: none !important;
+        }
+        
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        
+        /* View containers */
+        #view-2d, #view-3d { 
+            position: absolute; 
+            top: 40px; left: 0; 
+            width: calc(100% - 400px); 
+            height: calc(100% - 40px); 
+        }
+        #view-3d { 
+            cursor: grab; 
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #view-3d * {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .view-hidden { display: none !important; }
+        
+        /* 2D Canvas */
+        .svg-canvas {
+            width: 100%; height: 100%;
+            background: radial-gradient(#1e293b 1px, transparent 1px);
+            background-size: 24px 24px;
+            cursor: grab;
+        }
+        .svg-canvas:active { cursor: grabbing; }
+        
+        /* 2D Minimap */
+        .minimap-container {
+            position: absolute;
+            right: 16px;
+            bottom: 16px;
+            width: 180px;
+            height: 120px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid #334155;
+            border-radius: 8px;
+            overflow: hidden;
+            z-index: 150;
+            cursor: crosshair;
+        }
+        .minimap-container:hover { border-color: #3b82f6; }
+        .minimap-svg { width: 100%; height: 100%; }
+        .minimap-viewport {
+            fill: rgba(59, 130, 246, 0.15);
+            stroke: #3b82f6;
+            stroke-width: 1.5;
+            cursor: move;
+        }
+        .minimap-node { fill: #475569; }
+        .minimap-node.main { fill: #64748b; }
+        .minimap-node.hardware { fill: #f87171; }
+        .minimap-node.software { fill: #60a5fa; }
+        .minimap-label {
+            position: absolute;
+            top: 4px;
+            left: 8px;
+            font-size: 9px;
+            color: #64748b;
+            pointer-events: none;
+        }
+        @media (max-width: 768px) {
+            .minimap-container {
+                width: 140px;
+                height: 90px;
+                right: 8px;
+                bottom: 8px;
+            }
+        }
+        
+        /* ========== 협업 상단 바 ========== */
+        .collab-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 400px;
+            height: 40px;
+            background: rgba(15, 23, 42, 0.95);
+            border-bottom: 1px solid #1e293b;
+            display: flex;
+            align-items: center;
+            padding: 0 16px;
+            z-index: 1001;
+            gap: 16px;
+        }
+
+        .collab-status {
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+
+        .collab-status.online {
+            color: #4ade80;
+            background: rgba(74, 222, 128, 0.1);
+        }
+
+        .collab-status.offline {
+            color: #f87171;
+            background: rgba(248, 113, 113, 0.1);
+        }
+
+        .online-users {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .online-user {
+            font-size: 11px;
+            padding: 2px 8px;
+            background: rgba(59, 130, 246, 0.2);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 12px;
+            color: #93c5fd;
+        }
+
+        .online-count {
+            font-size: 11px;
+            color: #64748b;
+        }
+
+        .collab-actions {
+            margin-left: auto;
+            display: flex;
+            gap: 8px;
+        }
+
+        .collab-btn {
+            font-size: 11px;
+            padding: 4px 12px;
+            background: rgba(59, 130, 246, 0.2);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 4px;
+            color: #93c5fd;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .collab-btn:hover {
+            background: rgba(59, 130, 246, 0.3);
+        }
+
+        /* 알림 */
+        #notifications {
+            position: fixed;
+            top: 50px;
+            right: 420px;
+            z-index: 10000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .notification {
+            padding: 10px 16px;
+            border-radius: 6px;
+            font-size: 12px;
+            animation: slideIn 0.3s ease;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .notification-info {
+            background: rgba(59, 130, 246, 0.9);
+            color: white;
+        }
+
+        .notification-success {
+            background: rgba(34, 197, 94, 0.9);
+            color: white;
+        }
+
+        .notification-warning {
+            background: rgba(251, 191, 36, 0.9);
+            color: #1e293b;
+        }
+
+        .notification-error {
+            background: rgba(239, 68, 68, 0.9);
+            color: white;
+        }
+
+        .notification.fade-out {
+            animation: fadeOut 0.3s ease forwards;
+        }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        @keyframes fadeOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+
+        /* 잠금 표시 */
+        .node-card.locked {
+            border: 2px solid #f59e0b !important;
+            position: relative;
+        }
+
+        .node-card.locked::after {
+            content: '🔒';
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            font-size: 10px;
+        }
+        
+        /* Top Bar Container */
+        .top-bar {
+            position: fixed;
+            top: 56px;
+            left: 16px;
+            right: 420px;
+            z-index: 200;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        
+        .view-toggle {
+            display: flex;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 10px;
+            padding: 4px;
+            flex-shrink: 0;
+        }
+        
+        .view-btn {
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            background: transparent;
+            color: #64748b;
+            transition: all 0.2s;
+        }
+        .view-btn.active { background: #3b82f6; color: white; }
+        .view-btn:hover:not(.active) { color: #e2e8f0; background: rgba(255,255,255,0.05); }
+        
+        /* Status Bar - now inside top-bar */
+        .status-bar {
+            display: flex;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        
+        .status-badge {
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid #334155;
+            border-radius: 6px;
+            padding: 6px 12px;
+            font-size: 10px;
+            color: #64748b;
+        }
+        .status-badge .value { color: #3b82f6; font-weight: 600; }
+        
+        /* Filter Panel */
+        .filter-panel {
+            position: fixed;
+            top: 110px; left: 16px;
+            z-index: 200;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 10px;
+            padding: 12px 14px;
+            width: 200px;
+        }
+        
+        .filter-title {
+            font-size: 9px;
+            font-weight: 700;
+            color: #64748b;
+            margin-bottom: 8px;
+            letter-spacing: 0.5px;
+        }
+        
+        .filter-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 0;
+            cursor: pointer;
+            transition: opacity 0.2s;
+            font-size: 10px;
+        }
+        .filter-item:hover { opacity: 0.8; }
+        .filter-item.dimmed { opacity: 0.3; }
+        
+        .filter-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        
+        .filter-label { color: #94a3b8; flex: 1; }
+        .filter-count { color: #64748b; font-size: 9px; }
+        
+        .filter-divider {
+            height: 1px;
+            background: #334155;
+            margin: 8px 0;
+        }
+        
+        /* Search */
+        .search-box {
+            margin-top: 10px;
+        }
+        .search-input {
+            width: 100%;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #334155;
+            border-radius: 6px;
+            padding: 7px 10px;
+            font-size: 10px;
+            color: #e2e8f0;
+            outline: none;
+        }
+        .search-input:focus { border-color: #3b82f6; }
+        .search-input::placeholder { color: #475569; }
+        
+        /* 3D Controls */
+        .controls-3d {
+            position: fixed;
+            bottom: 16px; left: 16px;
+            z-index: 200;
+            display: none;
+            gap: 8px;
+        }
+        .controls-3d.visible { display: flex; }
+        
+        .toggle-btn {
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            color: #64748b;
+            padding: 8px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 11px;
+            transition: all 0.2s;
+        }
+        .toggle-btn:hover { background: rgba(0, 212, 255, 0.2); }
+        .toggle-btn.active { background: rgba(0, 212, 255, 0.25); border-color: #00d4ff; color: #00d4ff; }
+        
+        .help-text {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 8px 14px;
+            font-size: 10px;
+            color: #64748b;
+        }
+        
+        /* 3D Labels Container */
+        #labels-3d {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 50;
+        }
+        
+        #labels-3d .srd-card-3d.visible,
+        #labels-3d .to-card-3d.visible {
+            pointer-events: auto;
+        }
+        
+        /* SRD Node Card (3D) - 큰 카드 */
+        .srd-card-3d {
+            position: absolute;
+            left: 0; top: 0;
+            cursor: pointer;
+            width: 200px;
+            will-change: transform;
+            backface-visibility: hidden;
+            pointer-events: auto;
+            display: none;
+        }
+        
+        .srd-card-3d.visible { display: block; }
+        .srd-card-3d.dimmed { opacity: 0.15; pointer-events: none; }
+        .srd-card-3d.selected { z-index: 9999; }
+        .srd-card-3d.selected .card-inner { 
+            box-shadow: 0 0 20px rgba(251, 191, 36, 0.6);
+            border-left-width: 5px;
+        }
+        
+        /* Compact Label - 작은 ID 태그 */
+        .label-compact {
+            position: absolute;
+            left: 0; top: 0;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 9px;
+            font-weight: 600;
+            white-space: nowrap;
+            pointer-events: auto;
+            cursor: pointer;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            will-change: transform;
+            backface-visibility: hidden;
+            z-index: 1;
+        }
+        
+        .label-compact.srd {
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid;
+        }
+        
+        .label-compact.to {
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid;
+            font-size: 8px;
+            padding: 1px 4px;
+        }
+        
+        .label-compact.dimmed { opacity: 0.2; pointer-events: none; }
+        .label-compact.highlighted { opacity: 1; }
+        
+        /* Keyword Tags */
+        .keyword-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .keyword-tag {
+            padding: 2px 8px;
+            background: rgba(59, 130, 246, 0.15);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 10px;
+            font-size: 10px;
+            color: #93c5fd;
+        }
+        
+        .card-inner {
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(8px);
+            border-radius: 8px;
+            padding: 10px 12px;
+            border-left: 4px solid;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+        }
+        
+        .card-inner .type-label {
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+            opacity: 0.8;
+        }
+        
+        .card-inner .title {
+            font-size: 12px;
+            font-weight: 700;
+            line-height: 1.3;
+            color: #f1f5f9;
+        }
+        
+        .card-inner .ver-badge {
+            display: inline-block;
+            font-size: 8px;
+            padding: 2px 6px;
+            background: rgba(34, 197, 94, 0.2);
+            border: 1px solid rgba(34, 197, 94, 0.4);
+            border-radius: 3px;
+            color: #86efac;
+            margin-top: 5px;
+        }
+        
+        .card-inner .to-count {
+            display: inline-block;
+            font-size: 8px;
+            padding: 2px 6px;
+            background: rgba(251, 191, 36, 0.2);
+            border: 1px solid rgba(251, 191, 36, 0.4);
+            border-radius: 3px;
+            color: #fbbf24;
+            margin-top: 5px;
+            margin-left: 4px;
+        }
+        
+        /* TO Node Card (3D) - 클릭 시에만 표시되는 카드 */
+        .to-card-3d {
+            position: absolute;
+            left: 0; top: 0;
+            cursor: pointer;
+            will-change: transform;
+            backface-visibility: hidden;
+            display: none;
+            pointer-events: auto;
+        }
+        
+        .to-card-3d.visible { display: block; }
+        .to-card-3d.dimmed { opacity: 0.15; pointer-events: none; }
+        .to-card-3d.selected { z-index: 9999; }
+        .to-card-3d.selected .to-inner {
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.7);
+            border-left-width: 4px;
+        }
+        
+        .to-inner {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(6px);
+            border-radius: 5px;
+            padding: 5px 8px;
+            border-left: 2px solid;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+            min-width: 100px;
+            max-width: 140px;
+        }
+        
+        .to-inner .to-id {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 7px;
+            font-weight: 600;
+            opacity: 0.6;
+        }
+        
+        .to-inner .to-title {
+            font-size: 9px;
+            font-weight: 500;
+            line-height: 1.25;
+            color: #e2e8f0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        /* Hub TO - 강조 */
+        .to-card-3d.hub .to-inner {
+            border-left-width: 3px;
+            min-width: 120px;
+            max-width: 160px;
+        }
+        .to-card-3d.hub .to-title {
+            font-size: 10px;
+            font-weight: 600;
+        }
+        
+        /* Detail Panel */
+        .detail-panel {
+            position: fixed;
+            top: 0; right: 0;
+            width: 400px; height: 100%;
+            background: #0f172a;
+            border-left: 1px solid #1e293b;
+            z-index: 999;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .panel-header {
+            position: relative;
+            padding: 16px;
+            border-bottom: 1px solid #1e293b;
+            background: linear-gradient(180deg, rgba(59,130,246,0.08) 0%, transparent 100%);
+        }
+        
+        .panel-type {
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        
+        .panel-id {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 20px;
+            font-weight: 700;
+            color: #3b82f6;
+        }
+        
+        .panel-title {
+            font-size: 14px;
+            color: #f1f5f9;
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+        
+        .panel-tags {
+            margin-top: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        
+        .panel-tabs {
+            display: flex;
+            border-bottom: 1px solid #1e293b;
+        }
+        
+        .panel-tab {
+            flex: 1;
+            padding: 10px;
+            font-size: 10px;
+            font-weight: 600;
+            text-align: center;
+            color: #64748b;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+        }
+        .panel-tab:hover { color: #94a3b8; }
+        .panel-tab.active { color: #3b82f6; border-bottom-color: #3b82f6; }
+        
+        .panel-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0;
+        }
+        
+        .panel-section {
+            padding: 14px 16px;
+            border-bottom: 1px solid #1e293b;
+        }
+        
+        .section-title {
+            font-size: 9px;
+            font-weight: 700;
+            color: #64748b;
+            letter-spacing: 0.5px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+        
+        .info-box {
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 12px;
+            line-height: 1.5;
+            color: #94a3b8;
+        }
+        
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        
+        .info-item {
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 6px;
+            padding: 8px 10px;
+        }
+        
+        .info-item .label {
+            font-size: 9px;
+            color: #64748b;
+            margin-bottom: 2px;
+        }
+        
+        .info-item .value {
+            font-size: 11px;
+            color: #e2e8f0;
+            font-weight: 500;
+        }
+        
+        .info-item.full { grid-column: 1 / -1; }
+        
+        .conn-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .conn-list::-webkit-scrollbar { width: 6px; }
+        .conn-list::-webkit-scrollbar-track { background: rgba(30,41,59,0.5); border-radius: 3px; }
+        .conn-list::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        .conn-list::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        .conn-item {
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 6px;
+            padding: 8px 10px;
+            font-size: 10px;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .conn-item:hover { background: rgba(59, 130, 246, 0.2); }
+        
+        .conn-item .conn-id { 
+            font-family: 'JetBrains Mono', monospace;
+            color: #3b82f6;
+            font-weight: 600;
+            flex-shrink: 0;
+            min-width: 55px;
+        }
+        .conn-item .conn-title {
+            color: #94a3b8;
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .conn-item .conn-cluster {
+            font-size: 8px;
+            padding: 1px 4px;
+            border-radius: 3px;
+            flex-shrink: 0;
+        }
+        
+        .status-tag {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 9px;
+            font-weight: 600;
+        }
+        .status-tbd { background: rgba(251, 191, 36, 0.2); color: #fbbf24; }
+        .status-confirmed { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
+        
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 300px;
+            color: #475569;
+            text-align: center;
+            padding: 40px;
+        }
+        .empty-state .icon { font-size: 48px; margin-bottom: 16px; opacity: 0.5; }
+        .empty-state .text { font-size: 12px; line-height: 1.6; }
+        
+        .panel-footer {
+            padding: 10px 16px;
+            border-top: 1px solid #1e293b;
+            background: rgba(15, 23, 42, 0.8);
+            text-align: center;
+            font-size: 9px;
+            color: #475569;
+        }
+        
+        /* File Control Buttons */
+        .file-controls {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-shrink: 0;
+        }
+        .file-controls button {
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            background: rgba(15, 23, 42, 0.95);
+            color: #94a3b8;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .file-controls button:hover {
+            background: rgba(59, 130, 246, 0.2);
+            color: #e2e8f0;
+            border-color: rgba(59, 130, 246, 0.5);
+        }
+        .file-controls .save-btn {
+            border-color: rgba(34, 197, 94, 0.3);
+        }
+        .file-controls .save-btn:hover {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: rgba(34, 197, 94, 0.5);
+        }
+        .file-controls .srd-btn {
+            border-color: rgba(99, 102, 241, 0.3);
+        }
+        .file-controls .srd-btn:hover {
+            background: rgba(99, 102, 241, 0.2);
+            border-color: rgba(99, 102, 241, 0.5);
+        }
+        .file-controls .to-btn {
+            border-color: rgba(251, 191, 36, 0.3);
+        }
+        .file-controls .to-btn:hover {
+            background: rgba(251, 191, 36, 0.2);
+            border-color: rgba(251, 191, 36, 0.5);
+        }
+        .file-controls .divider {
+            width: 1px;
+            height: 20px;
+            background: #334155;
+        }
+        
+        /* Edit Button */
+        .edit-btn {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid rgba(251, 191, 36, 0.3);
+            background: rgba(251, 191, 36, 0.1);
+            color: #fbbf24;
+            transition: all 0.2s;
+        }
+        .edit-btn:hover {
+            background: rgba(251, 191, 36, 0.2);
+            border-color: rgba(251, 191, 36, 0.5);
+        }
+        
+        /* Edit Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(4px);
+            z-index: 1000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-overlay.active { display: flex; }
+        
+        .modal {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            width: 600px;
+            max-height: 80vh;
+            overflow: hidden;
+            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+        }
+        
+        .modal-header {
+            padding: 16px 20px;
+            background: linear-gradient(180deg, rgba(59,130,246,0.15) 0%, transparent 100%);
+            border-bottom: 1px solid #334155;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .modal-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: #f1f5f9;
+        }
+        
+        .modal-close {
+            width: 28px; height: 28px;
+            border-radius: 6px;
+            border: none;
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        .modal-close:hover { background: rgba(239, 68, 68, 0.2); }
+        
+        .modal-body {
+            padding: 20px;
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+        
+        .form-group {
+            margin-bottom: 14px;
+        }
+        
+        .form-label {
+            display: block;
+            font-size: 10px;
+            font-weight: 600;
+            color: #94a3b8;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .form-input, .form-select, .form-textarea {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 6px;
+            border: 1px solid #334155;
+            background: #0f172a;
+            color: #e2e8f0;
+            font-size: 12px;
+            font-family: inherit;
+            transition: border-color 0.2s;
+        }
+        .form-input:focus, .form-select:focus, .form-textarea:focus {
+            outline: none;
+            border-color: #3b82f6;
+        }
+        .form-textarea { resize: vertical; min-height: 80px; }
+        
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        
+        .form-row-3 {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 12px;
+        }
+        
+        .modal-footer {
+            padding: 14px 20px;
+            border-top: 1px solid #334155;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+        }
+        
+        .btn-cancel {
+            background: #334155;
+            color: #94a3b8;
+        }
+        .btn-cancel:hover { background: #475569; }
+        
+        .btn-save {
+            background: #3b82f6;
+            color: white;
+        }
+        .btn-save:hover { background: #2563eb; }
+        
+        .btn-delete {
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            margin-right: auto;
+        }
+        .btn-delete:hover { background: rgba(239, 68, 68, 0.2); }
+        
+        /* Data Changed Indicator */
+        .data-changed {
+            position: fixed;
+            top: 56px;
+            right: 420px;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-weight: 600;
+            background: rgba(251, 191, 36, 0.2);
+            color: #fbbf24;
+            border: 1px solid rgba(251, 191, 36, 0.3);
+            display: none;
+            z-index: 200;
+        }
+        .data-changed.visible { display: block; }
+        
+        /* ========== 모바일 햄버거 메뉴 ========== */
+        .mobile-menu-btn {
+            display: none;
+            position: fixed;
+            top: 16px; right: 16px;
+            z-index: 1001;
+            width: 44px; height: 44px;
+            border-radius: 10px;
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            color: #e2e8f0;
+            font-size: 20px;
+            cursor: pointer;
+            backdrop-filter: blur(10px);
+        }
+        
+        .mobile-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6);
+            z-index: 998;
+        }
+        .mobile-overlay.visible { display: block; }
+        
+        /* ========== 모바일 반응형 ========== */
+        @media screen and (max-width: 768px) {
+            /* 협업 바 숨김 */
+            .collab-bar {
+                display: none !important;
+            }
+            
+            /* 뷰 컨테이너 전체 화면 */
+            body #view-2d, 
+            body #view-3d { 
+                top: 0 !important;
+                width: 100% !important; 
+                height: 100% !important;
+                left: 0 !important;
+                right: 0 !important;
+            }
+            
+            /* 상세 패널 완전 숨김 (선택 시만 표시) */
+            body .detail-panel {
+                position: fixed !important;
+                top: auto !important;
+                bottom: -100% !important;
+                left: 0 !important;
+                right: 0 !important;
+                width: 100% !important;
+                height: 60vh !important;
+                max-height: 70vh !important;
+                border-left: none !important;
+                border-top: 1px solid #334155 !important;
+                border-radius: 16px 16px 0 0 !important;
+                transition: bottom 0.3s ease !important;
+                z-index: 1000 !important;
+            }
+            body .detail-panel.expanded {
+                bottom: 0 !important;
+            }
+            
+            /* 패널 드래그 핸들 */
+            .panel-drag-handle {
+                display: block !important;
+                width: 40px;
+                height: 4px;
+                background: #64748b;
+                border-radius: 2px;
+                margin: 10px auto;
+                cursor: grab;
+            }
+            
+            /* Top bar 모바일 */
+            .top-bar {
+                left: 8px !important;
+                top: 8px !important;
+                right: auto !important;
+            }
+            
+            /* 뷰 토글 버튼 작게 */
+            .view-toggle {
+                padding: 2px;
+            }
+            .view-btn {
+                padding: 6px 10px;
+                font-size: 10px;
+            }
+            
+            /* 파일 컨트롤, 상태바, 3D 컨트롤 숨김 */
+            .file-controls,
+            .status-bar,
+            #controls3d,
+            div[style*="bottom:16px"][style*="left:16px"] { 
+                display: none !important; 
+            }
+            
+            /* 필터 패널 → 슬라이드 메뉴 */
+            .filter-panel {
+                position: fixed !important;
+                top: 0 !important;
+                right: -300px !important;
+                bottom: auto !important;
+                left: auto !important;
+                width: 280px !important;
+                height: 100vh !important;
+                padding: 16px 12px !important;
+                background: rgba(15, 23, 42, 0.98) !important;
+                border-left: 1px solid #334155 !important;
+                transition: right 0.3s ease !important;
+                z-index: 999 !important;
+                display: flex !important;
+                flex-direction: column !important;
+                overflow-y: auto !important;
+            }
+            .filter-panel.open {
+                right: 0 !important;
+            }
+            
+            /* 햄버거 버튼 표시 */
+            .mobile-menu-btn { 
+                display: flex !important; 
+                align-items: center; 
+                justify-content: center; 
+            }
+            
+            /* 3D 라벨 숨김 (너무 복잡) */
+            #labels-3d { display: none !important; }
+            
+            /* 모달 조정 */
+            .modal-content {
+                width: 95% !important;
+                max-width: none !important;
+                max-height: 85vh !important;
+                margin: 8px !important;
+            }
+            .form-row { flex-direction: column !important; }
+            .form-group { min-width: 100% !important; }
+            
+            /* 데이터 변경 알림 */
+            .data-changed {
+                top: 8px !important;
+                right: 60px !important;
+                bottom: auto !important;
+                font-size: 9px !important;
+                padding: 4px 8px !important;
+            }
+            
+            /* 패널 닫기 버튼 표시 */
+            .panel-close-btn { display: block !important; }
+        }
+        
+        /* 터치 디바이스용 호버 비활성화 */
+        @media (hover: none) {
+            .view-btn:hover:not(.active) { background: transparent; color: #64748b; }
+            .filter-item:hover { background: transparent; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 협업 상단 바 -->
+    <div class="collab-bar">
+        <span id="collab-status" class="collab-status offline">○ 오프라인</span>
+        <div class="online-users">
+            <span class="online-count">접속자: <span id="online-count">0</span>명</span>
+            <div id="online-users"></div>
+        </div>
+        <div class="collab-actions">
+            <button class="collab-btn" id="login-btn" onclick="showCollabLogin()">👤 로그인</button>
+            <button class="collab-btn" id="sync-btn" onclick="syncToServer()" style="display:none;">🔄 동기화</button>
+            <button class="collab-btn" onclick="exportToExcel()">💾 엑셀 저장</button>
+        </div>
+    </div>
+
+    <div id="notifications"></div>
+
+    <!-- Mobile Menu Button -->
+    <button class="mobile-menu-btn" onclick="toggleMobileMenu()">☰</button>
+    
+    <!-- Mobile Overlay -->
+    <div class="mobile-overlay" onclick="closeMobileMenu()"></div>
+    
+    <!-- Top Bar (통합 상단 바) -->
+    <div class="top-bar">
+        <!-- View Toggle -->
+        <div class="view-toggle">
+            <button id="btn-2d" class="view-btn active" onclick="switchView('2d')">📊 2D</button>
+            <button id="btn-3d" class="view-btn" onclick="switchView('3d')">🌐 3D</button>
+        </div>
+        
+        <!-- File Controls (관리자 전용) -->
+        <div class="file-controls" id="admin-controls" style="display:none;">
+            <button onclick="restoreFromExcel()">📥 Restore</button>
+            <button onclick="mergeFromExcel()">➕ Merge</button>
+            <span class="divider"></span>
+            <button onclick="editSrdNode()" class="srd-btn">+ SRD</button>
+            <button onclick="editToNode()" class="to-btn">+ TO</button>
+            <input type="file" id="restoreInput" accept=".xlsx,.xls" style="display:none;" onchange="handleRestore(event)">
+            <input type="file" id="mergeInput" accept=".xlsx,.xls" style="display:none;" onchange="handleMerge(event)">
+        </div>
+        
+        <!-- File Controls (일반 사용자) -->
+        <div class="file-controls" id="user-controls">
+            <button onclick="editSrdNode()" class="srd-btn">+ SRD</button>
+            <button onclick="editToNode()" class="to-btn">+ TO</button>
+        </div>
+        
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div class="status-badge mono">ZOOM <span class="value" id="zoomVal">80%</span></div>
+            <div class="status-badge">SRD <span class="value" id="srdCount">0</span></div>
+            <div class="status-badge">TO <span class="value" id="toCount">0</span></div>
+            <div class="status-badge">Links <span class="value" id="linkCount">0</span></div>
+            <div class="status-badge" id="searchResultBadge" style="display:none; background:rgba(251,191,36,0.2); color:#fbbf24;">🔍 <span class="value" id="searchCount">0</span></div>
+        </div>
+    </div>
+    
+    <!-- Keyboard Shortcuts Help -->
+    <div style="position:fixed; bottom:16px; left:16px; z-index:100; font-size:9px; color:#475569; line-height:1.6;">
+        <span style="opacity:0.7;">⌨️ Ctrl+S 저장 | Ctrl+O 열기 | / 검색 | F2 편집 | 1/2 뷰전환 | ESC 닫기</span>
+    </div>
+    
+    <!-- Filter Panel -->
+    <div class="filter-panel" id="filterPanel">
+        <!-- Mobile Menu Header -->
+        <div class="mobile-menu-header" style="display:none; padding:0 0 16px 0; border-bottom:1px solid #334155; margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div style="font-size:14px; font-weight:700; color:#e2e8f0;">📱 메뉴</div>
+                <button onclick="closeMobileMenu()" style="width:32px; height:32px; border-radius:8px; background:rgba(239,68,68,0.2); border:1px solid rgba(239,68,68,0.3); color:#f87171; font-size:14px; cursor:pointer;">✕</button>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <button onclick="document.getElementById('fileInput').click(); closeMobileMenu();" style="width:100%; padding:12px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid rgba(59,130,246,0.3); background:rgba(59,130,246,0.1); color:#60a5fa; text-align:left;">📂 Excel 불러오기</button>
+                <button onclick="exportToExcel(); closeMobileMenu();" style="width:100%; padding:12px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid rgba(34,197,94,0.3); background:rgba(34,197,94,0.1); color:#4ade80; text-align:left;">💾 Excel 저장하기</button>
+                <button onclick="editSrdNode(); closeMobileMenu();" style="width:100%; padding:12px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid rgba(99,102,241,0.3); background:rgba(99,102,241,0.1); color:#818cf8; text-align:left;">➕ SRD 추가</button>
+                <button onclick="editToNode(); closeMobileMenu();" style="width:100%; padding:12px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid rgba(251,191,36,0.3); background:rgba(251,191,36,0.1); color:#fbbf24; text-align:left;">➕ Trade-Off 추가</button>
+            </div>
+        </div>
+        
+        <div class="filter-title">📁 SRD TYPE</div>
+        <div class="filter-item" data-filter="all-srd" onclick="filterSRD('all')">
+            <div class="filter-dot" style="background: #3b82f6"></div>
+            <span class="filter-label">All SRD</span>
+            <span class="filter-count" id="count-srd-all">0</span>
+        </div>
+        
+        <div class="filter-divider"></div>
+        <div class="filter-title">🎯 TO CLUSTER</div>
+        
+        <div class="filter-item active" data-cluster="all" onclick="filterCluster('all')">
+            <div class="filter-dot" style="background: #64748b"></div>
+            <span class="filter-label">All Trade-Off</span>
+            <span class="filter-count" id="count-all">340</span>
+        </div>
+        <div class="filter-item" data-cluster="C1" onclick="filterCluster('C1')">
+            <div class="filter-dot" style="background: #f472b6"></div>
+            <span class="filter-label">C1 탐지-항법-제어</span>
+            <span class="filter-count" id="count-C1">0</span>
+        </div>
+        <div class="filter-item" data-cluster="C2" onclick="filterCluster('C2')">
+            <div class="filter-dot" style="background: #fb923c"></div>
+            <span class="filter-label">C2 추진-전력-열</span>
+            <span class="filter-count" id="count-C2">0</span>
+        </div>
+        <div class="filter-item" data-cluster="C3" onclick="filterCluster('C3')">
+            <div class="filter-dot" style="background: #a78bfa"></div>
+            <span class="filter-label">C3 센서-구조</span>
+            <span class="filter-count" id="count-C3">0</span>
+        </div>
+        <div class="filter-item" data-cluster="C4" onclick="filterCluster('C4')">
+            <div class="filter-dot" style="background: #2dd4bf"></div>
+            <span class="filter-label">C4 통신-자율성</span>
+            <span class="filter-count" id="count-C4">0</span>
+        </div>
+        <div class="filter-item" data-cluster="C5" onclick="filterCluster('C5')">
+            <div class="filter-dot" style="background: #94a3b8"></div>
+            <span class="filter-label">C5 신뢰성-검증</span>
+            <span class="filter-count" id="count-C5">0</span>
+        </div>
+        <div class="filter-item" data-cluster="C6" onclick="filterCluster('C6')">
+            <div class="filter-dot" style="background: #60a5fa"></div>
+            <span class="filter-label">C6 목표접근</span>
+            <span class="filter-count" id="count-C6">0</span>
+        </div>
+        <div class="filter-item" data-cluster="-" onclick="filterCluster('-')">
+            <div class="filter-dot" style="background: #475569"></div>
+            <span class="filter-label">미분류</span>
+            <span class="filter-count" id="count--">0</span>
+        </div>
+        
+        <div class="search-box">
+            <input type="text" class="search-input mono" placeholder="🔍 Search ID or keyword..." 
+                   oninput="handleSearch(this.value)" id="searchInput">
+        </div>
+    </div>
+    
+    <!-- 2D View -->
+    <div id="view-2d">
+        <svg id="svg-canvas" class="svg-canvas no-select"></svg>
+        <!-- Minimap -->
+        <div class="minimap-container" id="minimap">
+            <span class="minimap-label">MAP</span>
+            <svg class="minimap-svg" id="minimap-svg"></svg>
+        </div>
+    </div>
+    
+    <!-- 3D View -->
+    <div id="view-3d" class="view-hidden">
+        <div id="container-3d" style="width:100%; height:100%"></div>
+        <div id="labels-3d"></div>
+    </div>
+    
+    <!-- 3D Controls -->
+    <div class="controls-3d" id="controls3d">
+        <button class="toggle-btn active" id="toggleLinksBtn" onclick="toggleLinks()">🔗 Links ON</button>
+        <button class="toggle-btn" id="toggleHubBtn" onclick="toggleHubOnly()">⭐ Hub Only</button>
+        <div class="help-text">🖱️ Drag: Rotate | ⚙️ Scroll: Zoom | Click: Select</div>
+    </div>
+    
+    <!-- Detail Panel -->
+    <div class="detail-panel" id="detailPanel">
+        <!-- Mobile drag handle -->
+        <div class="panel-drag-handle" onclick="togglePanel()"></div>
+        
+        <!-- Mobile close button -->
+        <button class="panel-close-btn" onclick="collapsePanel()" style="display:none; position:absolute; top:12px; right:12px; width:32px; height:32px; border-radius:8px; background:rgba(239,68,68,0.2); border:1px solid rgba(239,68,68,0.3); color:#f87171; font-size:16px; cursor:pointer; z-index:10;">✕</button>
+        
+        <div class="panel-header" id="panelHeader">
+            <div class="panel-type" id="panelType">-</div>
+            <div class="panel-id" id="panelId">Select a Node</div>
+            <div class="panel-title" id="panelTitle">Click any node to view details</div>
+            <div class="panel-tags" id="panelTags"></div>
+        </div>
+        
+        <div class="panel-tabs">
+            <div class="panel-tab active" data-tab="detail" onclick="switchTab('detail')">📋 상세 정보</div>
+            <div class="panel-tab" data-tab="conn" onclick="switchTab('conn')">🔗 연결 관계</div>
+        </div>
+        
+        <div class="panel-content" id="panelContent">
+            <div class="empty-state">
+                <div class="icon">🎯</div>
+                <div class="text">노드를 클릭하여<br>상세 정보를 확인하세요</div>
+            </div>
+        </div>
+        
+        <div class="panel-footer">GAIMSat-1 Unified Architecture Viewer v3.0</div>
+    </div>
+    
+    <!-- Data Changed Indicator -->
+    <div class="data-changed" id="dataChanged">⚠️ 변경사항 있음 - 저장 필요</div>
+    
+    <!-- Edit Modal for SRD -->
+    <div class="modal-overlay" id="editSrdModal">
+        <div class="modal">
+            <div class="modal-header">
+                <span class="modal-title">📝 SRD 노드 편집</span>
+                <button class="modal-close" onclick="closeModal('editSrdModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="srd-edit-id">
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">ID <span style="color:#64748b; font-size:10px;">(자동생성)</span></label>
+                        <input type="text" class="form-input mono" id="srd-id" placeholder="자동 생성됨" readonly style="background:#1a1a2e;">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Parent</label>
+                        <select class="form-select" id="srd-parent">
+                            <option value="">- 없음 (최상위) -</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Type *</label>
+                        <select class="form-select" id="srd-type" onchange="onSrdTypeChange()">
+                            <option value="root">🎯 Root (미션)</option>
+                            <option value="objective">🎯 Objective (목표)</option>
+                            <option value="requirement" selected>📋 Requirement (요구사항)</option>
+                            <option value="constraint">⚠️ Constraint (제약)</option>
+                            <option value="solution">💡 Solution (해결책)</option>
+                            <option value="component">🔧 Component (구성품)</option>
+                            <option value="hardware">📦 Hardware (HW)</option>
+                            <option value="software">💻 Software (SW)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Category</label>
+                        <select class="form-select" id="srd-category" onchange="onSrdTypeChange()">
+                            <option value="">-</option>
+                            <option value="Mission">Mission</option>
+                            <option value="SSA">SSA</option>
+                            <option value="NAV">NAV</option>
+                            <option value="MAN">MAN</option>
+                            <option value="PROP">PROP</option>
+                            <option value="AOCS">AOCS</option>
+                            <option value="C&DH">C&DH</option>
+                            <option value="COMM">COMM</option>
+                            <option value="EPS">EPS</option>
+                            <option value="TCS">TCS</option>
+                            <option value="STR">STR</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">Title *</label>
+                    <input type="text" class="form-input" id="srd-title" placeholder="요구사항 제목">
+                </div>
+                
+                <!-- Question Chain (5 fields) -->
+                <div style="background:#1e293b; padding:12px; border-radius:8px; margin-bottom:12px;">
+                    <div style="color:#60a5fa; font-size:11px; font-weight:600; margin-bottom:8px;">📋 Question-Based Derivation</div>
+                    
+                    <div class="form-group">
+                        <label class="form-label" style="color:#94a3b8;">Focus (현재 초점)</label>
+                        <input type="text" class="form-input" id="srd-focus" placeholder="예: 하중 전달 경로 정의">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="form-label" style="color:#94a3b8;">Fundamental Question (핵심 질문)</label>
+                        <input type="text" class="form-input" id="srd-fundamental-q" placeholder="예: 생성된 힘은 어디로 전달되는가?">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="form-label" style="color:#94a3b8;">Why / Risk (왜 중요한가?)</label>
+                        <input type="text" class="form-input" id="srd-why-risk" placeholder="예: 조인트 실패는 전체 위성 기능 상실로 직결">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="form-label" style="color:#94a3b8;">Follow-on Question (후속 질문)</label>
+                        <input type="text" class="form-input" id="srd-followon-q" placeholder="예: 볼트가 감당 가능한 최소 강도/강성은?">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="form-label" style="color:#94a3b8;">Resolution (해결 방안)</label>
+                        <textarea class="form-textarea" id="srd-resolution" placeholder="예: 토크-프리텐션 관리, FOS 1.25/1.4 선정"></textarea>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">Shall Statement</label>
+                    <textarea class="form-textarea" id="srd-shall" placeholder="The system shall..."></textarea>
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-textarea" id="srd-desc" placeholder="상세 설명"></textarea>
+                </div>
+                
+                <div class="form-row-3">
+                    <div class="form-group">
+                        <label class="form-label">Threshold</label>
+                        <input type="text" class="form-input" id="srd-threshold" placeholder="10">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Objective</label>
+                        <input type="text" class="form-input" id="srd-objective" placeholder="15">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Unit</label>
+                        <input type="text" class="form-input" id="srd-unit" placeholder="m/s">
+                    </div>
+                </div>
+                
+                <div class="form-row-3">
+                    <div class="form-group">
+                        <label class="form-label">Ver Method</label>
+                        <select class="form-select" id="srd-ver">
+                            <option value="">-</option>
+                            <option value="T">T (Test)</option>
+                            <option value="A">A (Analysis)</option>
+                            <option value="I">I (Inspection)</option>
+                            <option value="D">D (Demonstration)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Status</label>
+                        <select class="form-select" id="srd-status">
+                            <option value="Draft">Draft</option>
+                            <option value="Baselined">Baselined</option>
+                            <option value="Deleted">Deleted</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Priority</label>
+                        <select class="form-select" id="srd-priority">
+                            <option value="M">M (Must)</option>
+                            <option value="S">S (Should)</option>
+                            <option value="C">C (Could)</option>
+                            <option value="W">W (Won't)</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">연관 Trade-Off (쉼표로 구분)</label>
+                    <input type="text" class="form-input mono" id="srd-tradeoff" placeholder="TO-001, TO-002">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-delete" onclick="deleteSrdNode()" id="srd-delete-btn" style="display:none;">🗑️ 삭제</button>
+                <button class="btn btn-cancel" onclick="closeModal('editSrdModal')">취소</button>
+                <button class="btn btn-save" onclick="saveSrdNode()">💾 저장</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Edit Modal for TradeOff -->
+    <div class="modal-overlay" id="editToModal">
+        <div class="modal">
+            <div class="modal-header">
+                <span class="modal-title">📝 Trade-Off 편집</span>
+                <button class="modal-close" onclick="closeModal('editToModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="to-edit-idx">
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">ID <span style="color:#64748b; font-size:10px;">(자동생성)</span></label>
+                        <input type="text" class="form-input mono" id="to-id" placeholder="자동 생성됨" readonly style="background:#1a1a2e;">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Cluster</label>
+                        <select class="form-select" id="to-cluster">
+                            <option value="C1">C1 탐지-항법-제어</option>
+                            <option value="C2">C2 추진-전력-열</option>
+                            <option value="C3">C3 센서-구조</option>
+                            <option value="C4">C4 통신-자율성</option>
+                            <option value="C5">C5 신뢰성-검증</option>
+                            <option value="C6">C6 목표접근</option>
+                            <option value="-">미분류</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Area</label>
+                        <input type="text" class="form-input" id="to-area" placeholder="미션/운용">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Subarea</label>
+                        <input type="text" class="form-input" id="to-subarea" placeholder="탐색">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">Title *</label>
+                    <input type="text" class="form-input" id="to-title" placeholder="FOV↔해상도">
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">Trade-Off 설명</label>
+                    <textarea class="form-textarea" id="to-tradeoff" placeholder="광시야(탐색용이) ↔ 협시야(해상도)"></textarea>
+                </div>
+                
+                <div class="form-group">
+                    <label class="form-label">Related Systems</label>
+                    <input type="text" class="form-input" id="to-related" placeholder="ADCS, 항법, 광학">
+                </div>
+                
+                <div class="form-row-3">
+                    <div class="form-group">
+                        <label class="form-label">Status</label>
+                        <select class="form-select" id="to-status">
+                            <option value="TBD">TBD</option>
+                            <option value="확정">확정</option>
+                            <option value="보류">보류</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Priority</label>
+                        <select class="form-select" id="to-priority">
+                            <option value="Phase1">Phase1</option>
+                            <option value="Phase2">Phase2</option>
+                            <option value="Phase3">Phase3</option>
+                            <option value="-">-</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Timing</label>
+                        <select class="form-select" id="to-timing">
+                            <option value="SRR전">SRR전</option>
+                            <option value="PDR전">PDR전</option>
+                            <option value="CDR전">CDR전</option>
+                            <option value="Launch전">Launch전</option>
+                            <option value="-">-</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Connections</label>
+                        <input type="number" class="form-input" id="to-connections" placeholder="5">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Note</label>
+                        <input type="text" class="form-input" id="to-note" placeholder="핵심허브">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-delete" onclick="deleteToNode()" id="to-delete-btn" style="display:none;">🗑️ 삭제</button>
+                <button class="btn btn-cancel" onclick="closeModal('editToModal')">취소</button>
+                <button class="btn btn-save" onclick="saveToNode()">💾 저장</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+/* __JS__ */
+    </script>
+</body>
+</html>

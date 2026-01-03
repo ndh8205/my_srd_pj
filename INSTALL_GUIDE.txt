@@ -1,0 +1,247 @@
+/**
+ * template.html 수정 가이드
+ * 
+ * 아래 내용을 template.html의 적절한 위치에 추가하세요.
+ */
+
+/* ============================================
+   1. CSS 추가 (</style> 태그 직전에 추가)
+   ============================================ */
+
+/* 협업 상태 표시 */
+.collab-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 400px;
+    height: 40px;
+    background: rgba(15, 23, 42, 0.95);
+    border-bottom: 1px solid #1e293b;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    z-index: 1001;
+    gap: 16px;
+}
+
+.collab-status {
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+.collab-status.online {
+    color: #4ade80;
+    background: rgba(74, 222, 128, 0.1);
+}
+
+.collab-status.offline {
+    color: #f87171;
+    background: rgba(248, 113, 113, 0.1);
+}
+
+.online-users {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.online-user {
+    font-size: 11px;
+    padding: 2px 8px;
+    background: rgba(59, 130, 246, 0.2);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    border-radius: 12px;
+    color: #93c5fd;
+}
+
+.online-count {
+    font-size: 11px;
+    color: #64748b;
+}
+
+.collab-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+}
+
+.collab-btn {
+    font-size: 11px;
+    padding: 4px 12px;
+    background: rgba(59, 130, 246, 0.2);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    border-radius: 4px;
+    color: #93c5fd;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.collab-btn:hover {
+    background: rgba(59, 130, 246, 0.3);
+}
+
+/* 알림 */
+#notifications {
+    position: fixed;
+    top: 50px;
+    right: 420px;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.notification {
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-size: 12px;
+    animation: slideIn 0.3s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+.notification-info {
+    background: rgba(59, 130, 246, 0.9);
+    color: white;
+}
+
+.notification-success {
+    background: rgba(34, 197, 94, 0.9);
+    color: white;
+}
+
+.notification-warning {
+    background: rgba(251, 191, 36, 0.9);
+    color: #1e293b;
+}
+
+.notification-error {
+    background: rgba(239, 68, 68, 0.9);
+    color: white;
+}
+
+.notification.fade-out {
+    animation: fadeOut 0.3s ease forwards;
+}
+
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+/* 잠금 표시 */
+.node-card.locked {
+    border: 2px solid #f59e0b !important;
+    position: relative;
+}
+
+.node-card.locked::after {
+    content: '🔒';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    font-size: 10px;
+}
+
+/* 2D/3D 뷰 위치 조정 (상단 바 공간) */
+#view-2d, #view-3d {
+    top: 40px;
+    height: calc(100% - 40px);
+}
+
+
+/* ============================================
+   2. HTML 추가 (<body> 태그 바로 뒤에 추가)
+   ============================================ */
+
+<div class="collab-bar">
+    <span id="collab-status" class="collab-status offline">○ 오프라인</span>
+    <div class="online-users">
+        <span class="online-count">접속자: <span id="online-count">0</span>명</span>
+        <div id="online-users"></div>
+    </div>
+    <div class="collab-actions">
+        <button class="collab-btn" onclick="showCollabLogin()">👤 로그인</button>
+        <button class="collab-btn" onclick="syncToServer()">🔄 동기화</button>
+        <button class="collab-btn" onclick="exportExcel()">💾 엑셀 저장</button>
+    </div>
+</div>
+
+<div id="notifications"></div>
+
+
+/* ============================================
+   3. 동기화 함수 추가 (main.js 또는 별도 위치)
+   ============================================ */
+
+// 서버로 현재 데이터 동기화
+function syncToServer() {
+    if (!Collab.connected) {
+        alert('먼저 로그인하세요.');
+        return;
+    }
+    
+    // 현재 SRD 노드들을 flat array로 변환
+    const srdNodes = [];
+    function flattenSRD(node) {
+        srdNodes.push({
+            id: node.id,
+            type: node.type,
+            title: node.title,
+            parentId: node.parentId || null,
+            category: node.category,
+            status: node.status,
+            priority: node.priority,
+            focus: node.focus,
+            fundamental_q: node.fundamental_q,
+            why_risk: node.why_risk,
+            followon_q: node.followon_q,
+            resolution: node.resolution,
+            shall: node.shall,
+            desc: node.desc,
+            threshold: node.threshold,
+            objective: node.objective,
+            unit: node.unit,
+            ver: node.ver,
+            toKeywords: node.toKeywords
+        });
+        if (node.children) {
+            node.children.forEach(child => flattenSRD(child));
+        }
+    }
+    flattenSRD(treeData);
+    
+    // Trade-Off 데이터
+    const toNodes = toData.map(to => ({...to}));
+    
+    Collab.syncAllData(srdNodes, toNodes);
+}
+
+// Collab 업데이트 콜백 설정
+Collab.onUpdate = function(dataType, nodeId, data, action) {
+    if (action === 'sync') {
+        // 전체 동기화
+        console.log('Full sync received for', dataType);
+        // 데이터 리로드 로직 필요시 추가
+    } else {
+        // 개별 업데이트
+        if (dataType === 'srd') {
+            const node = srdNodeMap[nodeId];
+            if (node && data) {
+                Object.assign(node, data);
+            }
+        } else {
+            const idx = toData.findIndex(t => t.id === nodeId);
+            if (idx > -1 && data) {
+                Object.assign(toData[idx], data);
+                toNodeMap[nodeId] = toData[idx];
+            }
+        }
+        render2D();
+    }
+};
